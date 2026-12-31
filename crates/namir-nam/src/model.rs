@@ -438,7 +438,7 @@ fn load_slimmable_container(bytes: &[u8]) -> Result<PreparedNam, NamLoadError> {
 struct SubmodelPeek {
     #[serde(default)]
     architecture: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::file::deserialize_sample_rate")]
     sample_rate: Option<u32>,
 }
 
