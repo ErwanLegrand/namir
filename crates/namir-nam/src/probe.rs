@@ -82,7 +82,7 @@ struct ProbeShape {
     #[serde(default)]
     #[allow(dead_code)]
     weights: IgnoredAny,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::file::deserialize_sample_rate")]
     sample_rate: Option<u32>,
     #[serde(default)]
     metadata: NamMetadata,
@@ -142,7 +142,7 @@ struct ProbeSubmodel {
     #[serde(default)]
     #[allow(dead_code)]
     weights: IgnoredAny,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::file::deserialize_sample_rate")]
     sample_rate: Option<u32>,
     #[serde(default)]
     metadata: NamMetadata,

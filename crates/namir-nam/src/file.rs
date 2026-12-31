@@ -73,6 +73,19 @@ use serde::Deserialize;
 
 use crate::error_codes::{self, NamLoadError};
 
+/// Deserializes a `sample_rate` field that real exporters write as either a JSON integer
+/// (`48000`) or a JSON float (`48000.0`). The official NAM trainer and several third-party
+/// exports (e.g. DarkGlass) emit the float form; serde's derived `u32` deserializer rejects
+/// it. Accepts any JSON number and truncates toward zero, matching the reference
+/// implementation's own `getSampleRate` which reads the value as a double.
+pub(crate) fn deserialize_sample_rate<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<serde_json::Number>::deserialize(deserializer)?
+        .map(|n| n.as_f64().unwrap_or(0.0) as u32))
+}
+
 /// Top-level `.nam` JSON document, deserialized as directly as possible (see this module's doc
 /// comment).
 #[derive(Debug, Clone, Deserialize)]
@@ -90,7 +103,7 @@ pub struct NamFile {
     pub weights: Vec<f32>,
     /// Real files may omit this; FR §2's definitions note the model sample rate is "typically 48
     /// kHz", which `wavenet::PreparedWaveNet::from_file` uses as the fallback when absent.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_sample_rate")]
     pub sample_rate: Option<u32>,
     /// Display-only metadata (FR-NAM-080); see `NamMetadata`.
     #[serde(default)]
@@ -474,7 +487,7 @@ pub struct LstmFile {
     /// it. Not shape-checked here.
     pub weights: Vec<f32>,
     /// Real files may omit this; see `NamFile::sample_rate`'s identical doc comment.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_sample_rate")]
     pub sample_rate: Option<u32>,
     /// Display-only metadata (FR-NAM-080); see `NamMetadata`.
     #[serde(default)]
@@ -536,7 +549,7 @@ pub struct ContainerFile {
     #[serde(default)]
     pub metadata: NamMetadata,
     /// Sample rate if declared at container level.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_sample_rate")]
     pub sample_rate: Option<u32>,
 }
 
@@ -656,6 +669,27 @@ mod tests {
         assert_eq!(file.version, None);
         assert_eq!(file.metadata.name, "");
         assert_eq!(file.config.head, None);
+    }
+
+    /// Real exporters (the official NAM trainer, DarkGlass) write `sample_rate` as a JSON float
+    /// (`48000.0`) rather than an integer (`48000`). serde's derived `u32` deserializer rejects
+    /// the float form; the custom `deserialize_sample_rate` accepts both.
+    #[test]
+    fn tolerates_float_sample_rate() {
+        let mut value: serde_json::Value = serde_json::from_slice(&minimal_valid_json()).unwrap();
+        value["sample_rate"] = serde_json::json!(48000.0);
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let file = NamFile::parse(&bytes).unwrap();
+        assert_eq!(file.sample_rate, Some(48_000));
+    }
+
+    #[test]
+    fn tolerates_integer_sample_rate() {
+        let mut value: serde_json::Value = serde_json::from_slice(&minimal_valid_json()).unwrap();
+        value["sample_rate"] = serde_json::json!(44100);
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let file = NamFile::parse(&bytes).unwrap();
+        assert_eq!(file.sample_rate, Some(44_100));
     }
 
     /// The bug this test exists to pin down: a real, community-exported `.nam` file (not this
